@@ -117,6 +117,10 @@ else:
 
 IS_ADMIN = bool(st.session_state.get("_demo_admin") and _ADMIN_SECRET)
 
+# الشريط قد يكون مُمرَّراً للأسفل بعد الدخول؛ نُظهر الحالة في متن الصفحة أيضاً
+if IS_ADMIN:
+    st.success("أنت في وضع المطور لهذه الجلسة. الأقسام الإدارية متاحة الآن.", icon="🔓")
+
 # ── قائمة الأقسام ─────────────────────────────────────────────
 PUBLIC_PAGES = [
     "🎨 DZ-Image Studio",
