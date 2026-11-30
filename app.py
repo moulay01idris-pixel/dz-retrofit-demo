@@ -28,6 +28,17 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# الشريط الجانبي على اليمين في الواجهة العربية (Streamlit يضعه يساراً افتراضياً)
+st.markdown(
+    """
+    <style>
+      section[data-testid="stSidebar"] { order: 2 !important; direction: rtl !important; }
+      section[data-testid="stSidebar"] + div { order: 1 !important; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # ── بيانات مؤقتة داخل الـSpace: لا مسار Desktop، لا ملفات حقيقية ──
 DATA_DIR = BASE_DIR / ".data"
 try:
@@ -86,7 +97,7 @@ if "_demo_admin" not in st.session_state:
     st.session_state["_demo_admin"] = False
 
 if _ADMIN_SECRET:
-    with st.sidebar.expander("🔐 دخول المطور", expanded=False):
+    with st.sidebar.expander("🔐 دخول المطور", expanded=bool(st.session_state["_demo_admin"])):
         if st.session_state["_demo_admin"]:
             st.caption("أنت في وضع المطور لهذه الجلسة.")
             if st.button("🚪 خروج من وضع المطور", key="dz_admin_logout"):
@@ -144,7 +155,7 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 st.sidebar.markdown("---")
-st.sidebar.caption("ℹ️ بيانات هذه النسخة تجريبية ومؤقتة، وتُصفَّر عند إعادة تشغيل التطبيق.")
+st.sidebar.caption("ℹ️ بيانات هذه النسخة تجريبية ومؤقتة، وتُصفَّر عند إعادة تشغيل الـSpace.")
 choice = st.sidebar.radio("🧭 اختر القسم:", NAV, key="nav")
 
 # ── ترويسة ───────────────────────────────────────────────────
