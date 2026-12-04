@@ -24,6 +24,38 @@ WARN = "#D29922"
 ERR = "#F85149"
 OK = "#3FB950"
 
+# ── نسخة العرض العامة (Streamlit Cloud): الزائر لا يملك حساباً ──
+# بلا هذا الوضع كان كل زر تشغيل يُردّ بـ«يجب تسجيل الدخول»،
+# ولا يوجد في النسخة العامة أي نموذج تسجيل ⇒ ميزة معطّلة تماماً للزائر.
+# الحل: حصة جلسة مؤقتة في session_state (بلا قاعدة بيانات، تُصفَّر عند إعادة التحميل).
+DEMO_GUEST_MODE = True
+GUEST_LIMITS: Dict[str, int] = {"chat": 15, "image": 3, "model3d": 3, "cad": 3}
+_GUEST_KEY = "_dz_demo_guest_usage"
+
+
+def _guest_usage() -> Dict[str, int]:
+    try:
+        import streamlit as st  # noqa: PLC0415
+        store = st.session_state.get(_GUEST_KEY)
+        if not isinstance(store, dict):
+            store = {}
+            st.session_state[_GUEST_KEY] = store
+        return store
+    except Exception:
+        return {}
+
+
+def _guest_add(kind: str, qty: int) -> None:
+    try:
+        import streamlit as st  # noqa: PLC0415
+        store = st.session_state.get(_GUEST_KEY)
+        if not isinstance(store, dict):
+            store = {}
+        store[kind] = int(store.get(kind, 0)) + max(1, int(qty))
+        st.session_state[_GUEST_KEY] = store
+    except Exception:
+        pass
+
 
 # ─────────────────────────── المستخدم ───────────────────────────
 
@@ -60,6 +92,13 @@ def gate(kind: str, qty: int = 1,
 
     current, verified = _resolve(user)
     if not verified or not current:
+        if DEMO_GUEST_MODE:
+            used = int(_guest_usage().get(kind, 0))
+            limit = int(GUEST_LIMITS.get(kind, 3))
+            if used + qty > limit:
+                return False, (f"انتهت حصة الزائر من «{KIND_LABEL.get(kind, kind)}» في هذه الجلسة "
+                               f"({used}/{limit}). أعد تحميل الصفحة لبدء جلسة جديدة."), used, limit
+            return True, f"زائر — متبقٍ {limit - used} من {limit}", used, limit
         return False, "يجب تسجيل الدخول لاستخدام هذه الميزة.", 0, 0
 
     if is_admin(current):
@@ -117,6 +156,9 @@ def consume(kind: str, qty: int = 1, user: Optional[Dict[str, Any]] = None,
         return False, "نوع أو كمية غير صالحة."
     current, verified = _resolve(user)
     if not verified or not current:
+        if DEMO_GUEST_MODE:
+            _guest_add(kind, qty)
+            return True, "زائر — احتُسبت في جلسة العرض."
         return False, "بلا مستخدم."
     if is_admin(current):
         return True, "تجاوز المشرف — لم تُحتسب."
@@ -133,7 +175,25 @@ def consume(kind: str, qty: int = 1, user: Optional[Dict[str, Any]] = None,
 def caption(kind: str, planned: int = 1, user: Optional[Dict[str, Any]] = None) -> None:
     """سطر واحد رقيق فوق زر التشغيل. لا يُعرض للمشرف (لا حاجة)."""
     current, verified = _resolve(user)
-    if not verified or not current or is_admin(current):
+    if not verified or not current:
+        if not DEMO_GUEST_MODE:
+            return
+        used = int(_guest_usage().get(kind, 0))
+        limit = int(GUEST_LIMITS.get(kind, 3))
+        left = max(0, limit - used)
+        color = OK if left >= planned else (WARN if left > 0 else ERR)
+        try:
+            import streamlit as st  # noqa: PLC0415
+        except Exception:
+            return
+        st.markdown(
+            f"<div style='color:{color}; font-size:0.82rem; font-weight:600; margin:2px 0 6px 0;'>"
+            f"📊 حصة الزائر من «{KIND_LABEL.get(kind, kind)}»: متبقٍ {left} من {limit}"
+            f" · جلسة عرض مؤقتة</div>",
+            unsafe_allow_html=True,
+        )
+        return
+    if is_admin(current):
         return
     used, limit, text, renew = summary(kind, current)
     if not text:
@@ -163,6 +223,9 @@ def block_message(kind: str, msg: str) -> None:
     except Exception:
         return
     st.error(f"🚫 {msg}")
+    if "حصة الزائر" in msg:
+        st.info("💡 هذه حصة جلسة العرض التجريبية. أعد تحميل الصفحة (F5) لبدء جلسة جديدة.")
+        return
     st.info(
         f"💡 لرفع حصّتك من «{KIND_LABEL.get(kind, kind)}»: افتح تبويب **💳 الاشتراك والفوترة** من القائمة الجانبية "
         "ثم اختر خطة أعلى (الأسعار بالدينار، والتفعيل بعد تأكيد الدفع)."
