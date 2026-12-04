@@ -116,7 +116,7 @@ ENGINES: Dict[str, Dict] = {
         "free": True,
         "avg_time": 10,
         "timeout": 120,
-        "order": 3,
+        "order": 80,   # ★ v25.65 — كان 3: يفشل فعلياً ويهدر 5–38ث قبل FLUX
     },
     "zimage_turbo": {
         "label": "🌀 Z-Image Turbo",
@@ -154,7 +154,7 @@ ENGINES: Dict[str, Dict] = {
         "free": True,
         "avg_time": 25,
         "timeout": 200,
-        "order": 6,
+        "order": 81,   # ★ v25.65 — كان 6: يرجع فشلاً دائماً بمفتاح Gemini المجاني الحالي
     },
     # ── محركات مدفوعة (معطّلة حالياً بسبب رصيد 0) ──
     "nano-banana": {
@@ -198,9 +198,9 @@ ENGINES: Dict[str, Dict] = {
 # اسم أنيق للمحرك الأول (للتوافق مع الإصدارات السابقة)
 ENGINES["flux_mma"]["label"] = "🎨 FLUX (multimodalart)"
 
-# سلسلة المحركات المجانية (بالترتيب)
-FREE_CHAIN: List[str] = ["flux_mma", "flux_schnell", "dzfree", "zimage_turbo", "flux_dev",
-                          "gemini_direct"]
+# سلسلة المحركات المجانية (بالترتيب) — ★ v25.65: المُثبت عمله أولاً، والميت آخراً
+FREE_CHAIN: List[str] = ["flux_mma", "flux_schnell", "zimage_turbo", "flux_dev",
+                          "gemini_direct", "dzfree"]
 
 # المحركات المجانية التي تدعم توليد عدة نسخ دفعة واحدة
 PARALLEL_OK_ENGINES = {"flux_mma", "flux_schnell", "flux_dev", "zimage_turbo"}
@@ -833,7 +833,7 @@ def _prepare_prompt(prompt: str, mode: str, style_extra: str, width: int, height
     return text, plan
 
 
-def generate_image_unified(prompt: str, engine: str = "dzfree",
+def generate_image_unified(prompt: str, engine: str = "flux_mma",
                             width: int = 1024, height: int = 1024,
                             auto_fallback: bool = True,
                             seed: Optional[int] = None,

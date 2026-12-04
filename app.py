@@ -28,12 +28,67 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+
+def _bridge_streamlit_secrets() -> int:
+    """Streamlit Cloud يضع الأسرار في st.secrets ولا يحوّلها إلى متغيرات بيئة.
+
+    كل وحدات المشروع (llm_hub_dz · image_engines_dz · modules_3d_engine_dz …)
+    تقرأ بـ os.getenv ⇒ بدون هذا الجسر لا يرى التطبيق المنشور أي مفتاح.
+    يعيد عدد المفاتيح التي مُرّرت (للإحصاء فقط، ولا يطبع أي قيمة).
+    """
+    try:
+        items = dict(st.secrets)
+    except Exception:
+        return 0
+    passed = 0
+    for key, value in items.items():
+        if isinstance(value, str) and value.strip() and not os.environ.get(key):
+            os.environ[key] = value.strip()
+            passed += 1
+    return passed
+
+
+_BRIDGED_KEYS = _bridge_streamlit_secrets()
+
 # الشريط الجانبي على اليمين في الواجهة العربية (Streamlit يضعه يساراً افتراضياً)
 st.markdown(
     """
     <style>
       section[data-testid="stSidebar"] { order: 2 !important; direction: rtl !important; }
       section[data-testid="stSidebar"] + div { order: 1 !important; }
+
+      /* اتجاه عربي للمتن كله — كان dir=ltr فيُقلب ترتيب العناصر والأرقام.
+         لا نضع rtl على stAppViewContainer لأنه يحمل الشريط الجانبي فيقلبه لليسار. */
+      [data-testid="stMain"],
+      [data-testid="stMainBlockContainer"] { direction: rtl !important; }
+      [data-testid="stMainBlockContainer"] p,
+      [data-testid="stMainBlockContainer"] li,
+      [data-testid="stMainBlockContainer"] h1,
+      [data-testid="stMainBlockContainer"] h2,
+      [data-testid="stMainBlockContainer"] h3,
+      [data-testid="stMainBlockContainer"] h4,
+      [data-testid="stMainBlockContainer"] label { text-align: right !important; }
+      /* الكود والأرقام الإنجليزية تبقى LTR كما هي */
+      [data-testid="stMainBlockContainer"] code,
+      [data-testid="stMainBlockContainer"] pre { direction: ltr !important; text-align: left !important; }
+
+      /* تسميات الحقول في المتن كانت سوداء على خلفية داكنة ⇒ غير مقروءة في كل الأقسام */
+      [data-testid="stMainBlockContainer"] label,
+      [data-testid="stMainBlockContainer"] label p,
+      [data-testid="stMainBlockContainer"] [data-testid="stWidgetLabel"],
+      [data-testid="stMainBlockContainer"] [data-testid="stWidgetLabel"] p,
+      [data-testid="stMainBlockContainer"] .stRadio label p,
+      [data-testid="stMainBlockContainer"] .stCheckbox label p,
+      [data-testid="stMainBlockContainer"] .stToggle label p { color: #E8EDF5 !important; }
+
+      /* نصوص الشريط الجانبي كانت سوداء على خلفية داكنة ⇒ غير مقروءة */
+      section[data-testid="stSidebar"] label,
+      section[data-testid="stSidebar"] label p,
+      section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+      section[data-testid="stSidebar"] .stRadio p { color: #E8EDF5 !important; }
+      section[data-testid="stSidebar"] label p { font-size: 0.95rem !important; }
+      section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+      section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { color: #A8B3C4 !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -49,6 +104,7 @@ except Exception:
 
 os.environ.setdefault("DZ_BILLING_DB", str(DATA_DIR / "dz_billing.db"))
 os.environ.setdefault("DZ_CONSULTANCY_DB", str(DATA_DIR / "dz_consultancy.db"))
+os.environ.setdefault("DZ_AUTH_DB", str(DATA_DIR / "dz_auth.db"))
 
 try:
     import database_dz_v3 as _db
@@ -96,7 +152,26 @@ _ADMIN_SECRET = (os.environ.get("ADMIN_PASS", "") or _SECRET_FROM_STREAMLIT).str
 if "_demo_admin" not in st.session_state:
     st.session_state["_demo_admin"] = False
 
-if _ADMIN_SECRET:
+def _admin_entry_visible() -> bool:
+    """بوابة المطور مخفية عن الزوار: لا تظهر إلا على رابط خاص ينتهي بـ ?m=1."""
+    try:
+        value = st.query_params.get("m", "")
+        if isinstance(value, list):
+            value = value[0] if value else ""
+        if str(value).strip() == "1":
+            return True
+    except Exception:
+        pass
+    try:
+        return str(st.experimental_get_query_params().get("m", [""])[0]).strip() == "1"
+    except Exception:
+        return False
+
+
+if not _ADMIN_SECRET:
+    # لا يوجد سر ⇒ لا يوجد مسار أدمن حتى لو حاول الزائر التلاعب بالجلسة
+    st.session_state["_demo_admin"] = False
+elif _admin_entry_visible():
     with st.sidebar.expander("🔐 دخول المطور", expanded=bool(st.session_state["_demo_admin"])):
         if st.session_state["_demo_admin"]:
             st.caption("أنت في وضع المطور لهذه الجلسة.")
@@ -111,9 +186,6 @@ if _ADMIN_SECRET:
                     st.rerun()
                 else:
                     st.error("كلمة المرور غير صحيحة.")
-else:
-    # لا يوجد سر ⇒ لا يوجد مسار أدمن حتى لو حاول الزائر التلاعب بالجلسة
-    st.session_state["_demo_admin"] = False
 
 IS_ADMIN = bool(st.session_state.get("_demo_admin") and _ADMIN_SECRET)
 
@@ -122,6 +194,7 @@ if IS_ADMIN:
     st.success("أنت في وضع المطور لهذه الجلسة. الأقسام الإدارية متاحة الآن.", icon="🔓")
 
 # ── قائمة الأقسام ─────────────────────────────────────────────
+LANDING = "🏠 الصفحة الرئيسية"
 PUBLIC_PAGES = [
     "🎨 DZ-Image Studio",
     "🎨 3D Telepathy",
@@ -143,7 +216,7 @@ ADMIN_PAGES = [
     "🔧 AI Self-Modification",
     "🚨 إشعارات الإزالة والحوادث",
 ]
-NAV = PUBLIC_PAGES + (ADMIN_PAGES if IS_ADMIN else [])
+NAV = [LANDING] + PUBLIC_PAGES + (ADMIN_PAGES if IS_ADMIN else [])
 
 if st.session_state.get("nav") not in NAV:
     st.session_state["nav"] = NAV[0]
@@ -162,18 +235,19 @@ st.sidebar.markdown("---")
 st.sidebar.caption("ℹ️ بيانات هذه النسخة تجريبية ومؤقتة، وتُصفَّر عند إعادة تشغيل الـSpace.")
 choice = st.sidebar.radio("🧭 اختر القسم:", NAV, key="nav")
 
-# ── ترويسة ───────────────────────────────────────────────────
-st.markdown(
-    """
+# ── ترويسة (تُخفى في الصفحة الرئيسية لأن لها بطلها الخاص) ─────
+if choice != LANDING:
+    st.markdown(
+        """
 <div style="text-align:center; padding:18px 0 22px 0;">
   <h1 style="font-size:3rem; margin-bottom:8px; background:linear-gradient(90deg,#3B82F6 0%,#8B5CF6 50%,#EC4899 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">DZ-RETROFIT</h1>
   <p style="color:#9CA3AF; font-size:1.05rem;">
     المنصة الصناعية الذكية للمخترعين والصناعيين | حاضنة أعمال جامعة الجلفة — القرار 1275
   </p>
 </div>
-""",
-    unsafe_allow_html=True,
-)
+    """,
+        unsafe_allow_html=True,
+    )
 
 DEMO_USER = {
     "id": 1,
@@ -201,7 +275,11 @@ def _render(label: str, fn, *args) -> None:
 
 
 # ── التوجيه ──────────────────────────────────────────────────
-if choice == "🎨 DZ-Image Studio":
+if choice == LANDING:
+    from ui_landing import render_landing
+
+    _render(choice, render_landing, PUBLIC_PAGES)
+elif choice == "🎨 DZ-Image Studio":
     from ui_image_studio import render_image_studio
 
     _render(choice, render_image_studio, DATA_DIR)
@@ -210,9 +288,9 @@ elif choice == "🎨 3D Telepathy":
 
     _render(choice, render_3d_telepathy, DATA_DIR)
 elif choice == "👤 بوابة الزبون":
-    from ui_client_view import render_client_portal
+    from ui_client_auth import render_client_gate
 
-    _render(choice, render_client_portal, DATA_DIR)
+    _render(choice, render_client_gate, DATA_DIR)
 elif choice == "🛒 DZ-Marketplace":
     from ui_marketplace import render_marketplace
 

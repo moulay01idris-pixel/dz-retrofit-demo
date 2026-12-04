@@ -17,6 +17,9 @@ import requests
 from typing import Dict, List, Tuple, Optional
 
 _TIMEOUT = 90
+_TEXT_TIMEOUT = 45           # ★ v25.65 — سقف محاولة المحادثة (Gemini يقيس 34ث فعلياً)
+_VISION_TIMEOUT = 70         # تحليل صورة أثقل: سقف أوسع لكنه ليس 90ث بلا نهاية
+_LIVE_FETCH_TIMEOUT = 10     # جلب قائمة النماذج الحيّة (كان 25ث × 3 مزوّدين)
 _TEST_TIMEOUT = 25          # اختبار النماذج في الواجهة: لا نُنتظر 90 ثانية لكل نموذج
 
 
@@ -48,7 +51,10 @@ PROVIDERS: Dict[str, Dict] = {
     "groq": {
         "label": "⚡ Groq (free)", "env": "GROQ_API_KEY",
         "url": "https://api.groq.com/openai/v1/chat/completions",
-        "models": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768", "gemma2-9b-it"],
+        # ★ v25.65 (4 ديسمبر 2026) — القائمة القديمة (llama-3.3-70b · mixtral · gemma2)
+        #   أعادت 404 على كل نموذج ⇒ كل رد ينتظر 4 محاولات فاشلة قبل Gemini (94 ثانية).
+        #   هذه الأسماء مأخوذة من /models الحيّ لمفتاحك فعلياً.
+        "models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "allam-2-7b"],
         "vision_models": [],
     },
     # ★ v25.17 (23 أكتوبر 2026) — القوائم الثابتة صارت «المُتحقَّق منه حيّاً» فقط.
@@ -383,6 +389,25 @@ def _gemini_clean(names: List[str], st: Optional[Dict] = None) -> List[str]:
     return out
 
 
+_NON_CHAT_HINTS = ("whisper", "orpheus", "tts", "-audio", "audio-", "embed", "rerank",
+                   "guard", "moderation", "transcribe", "voice", "speech", "clip-", "-clip",
+                   "prompt-guard")
+
+# ترتيب الأفضلية عند تساوي الحالة (نموذج كبير أولاً)
+_PREF_CHAT = ("gpt-oss-120b", "gpt-oss-20b", "qwen3.8-27b", "qwen/qwen3", "allam")
+
+
+def _is_chat_model(mid: str) -> bool:
+    """★ v25.65 — Groq يعيد Whisper/Orpheus/prompt-guard في /models وكلها ترجع 400 أو هراء."""
+    low = str(mid or "").lower()
+    return bool(low) and not any(h in low for h in _NON_CHAT_HINTS)
+
+
+def _rank_chat(ids: List[str]) -> List[str]:
+    return sorted(ids, key=lambda m: next(
+        (i for i, p in enumerate(_PREF_CHAT) if p in m.lower()), len(_PREF_CHAT)))
+
+
 def _models_url(provider: str) -> str:
     url = provider_url(provider)
     return re.sub(r"/chat/completions/?$", "/models", url)
@@ -432,6 +457,7 @@ def _parse_live(provider: str, data: Dict) -> Tuple[List[str], List[str]]:
         txt = [i for i in ids if i not in vis]
         return txt[:30], vis[:12]
     ids = [str(it.get("id", "")) for it in items if it.get("id")]
+    ids = _rank_chat([i for i in ids if _is_chat_model(i)])
     return ids[:30], []
 
 
@@ -451,7 +477,9 @@ def refresh_models(provider: str) -> Tuple[bool, str, int]:
         headers["Authorization"] = f"Bearer {key}"
     headers.update(PROVIDERS[provider].get("headers", {}))
     try:
-        resp = requests.get(_models_url(provider), headers=headers, timeout=25)
+        # ★ v25.65 — كان 25ث لكل مزوّد: ثلاثة مزوّدين = 75ث انتظاراً قبل أول كلمة على السحابة.
+        #   قائمة النماذج تصل عادةً في أقل من ثانية؛ 10ث سقف آمن.
+        resp = requests.get(_models_url(provider), headers=headers, timeout=_LIVE_FETCH_TIMEOUT)
     except requests.exceptions.Timeout:
         return False, "انتهت مهلة الاتصال", 0
     except Exception as e:
@@ -502,6 +530,29 @@ def live_age_hours(provider: str) -> Optional[float]:
 
 def available(vision: bool = False) -> List[str]:
     return [p for p in ORDER if provider_ready(p) and models_for(p, vision)]
+
+
+# ★ v25.65 — القوائم المدمجة تتقادم فتكلّف المستخدم دقائق (Groq: 4 نماذج ميتة = 60ث ضائعة).
+#   نجلب القائمة الحيّة مرة واحدة لكل جلسة، ونتجاهل أي فشل بهدوء (نكمل بالقائمة المدمجة).
+_LIVE_REFRESH_TRIED: set = set()
+
+
+def _auto_refresh_live() -> None:
+    """يحدّث نماذج المزوّدين الأحياء تلقائياً (مرة كل 24 ساعة، ومرة لكل جلسة على الأكثر)."""
+    for p in ORDER:
+        if p in _LIVE_REFRESH_TRIED:
+            continue
+        _LIVE_REFRESH_TRIED.add(p)
+        try:
+            if p == "bytez" or not provider_ready(p):
+                continue
+            age = live_age_hours(p)
+            if age is not None and age < 24:
+                continue
+            refresh_models(p)
+        except Exception:
+            continue
+
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -601,6 +652,8 @@ def _plan(provider: Optional[str], model: Optional[str], fallback: bool, kind: s
     st = _load_state()
     plan: List[Tuple[str, str]] = []
 
+    _auto_refresh_live()   # ★ v25.65 — قوائم حيّة قبل بناء الخطة (تمنع 404 على نماذج ملغاة)
+
     def ordered(p: str) -> List[Tuple[str, str]]:
         mods = models_for(p, vision)
         usable = [m for m in mods if not _is_skipped(st, p, m)]
@@ -635,7 +688,7 @@ def chat_auto(messages: List[Dict], provider: Optional[str] = None, model: Optio
     attempts: List[str] = []
     for prov, mdl in plan:
         try:
-            text = _try(prov, mdl, messages, temperature, None)
+            text = _try(prov, mdl, messages, temperature, None, _TEXT_TIMEOUT)
             return text, f"{PROVIDERS[prov]['label']} · {mdl}", attempts
         except LLMError as e:
             attempts.append(f"❌ {PROVIDERS[prov]['label']} · {mdl}: {e}")
@@ -649,7 +702,7 @@ def _vision_run(messages: List[Dict], provider: Optional[str]) -> Tuple[str, str
     attempts: List[str] = []
     for prov, mdl in plan:
         try:
-            text = _try(prov, mdl, messages, 0.0, 8192)
+            text = _try(prov, mdl, messages, 0.0, 8192, _VISION_TIMEOUT)
             return text, f"{PROVIDERS[prov]['label']} · {mdl}", attempts
         except LLMError as e:
             attempts.append(f"❌ {PROVIDERS[prov]['label']} · {mdl}: {e}")
