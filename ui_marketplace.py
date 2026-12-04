@@ -93,6 +93,21 @@ def _inject_market_theme():
         color: #65676B !important; -webkit-text-fill-color: #65676B !important;
     }
     [data-testid="stSidebar"] hr { border-top: 1px solid #D8DADF !important; }
+    /* الثيم العام يضع صندوقاً رمادياً داكنًا على كل صف تنقّل (.stRadio [role="radiogroup"] > div)
+       ⇒ يُلغى كاملاً هنا، ويبقى التلوين على الـlabel وحدها كما في فيسبوك */
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] > div {
+        background: transparent !important;
+        background-image: none !important;
+        border-color: transparent !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        margin: 2px 0 !important;
+        box-shadow: none !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] > div:hover {
+        background: transparent !important;
+        border-color: transparent !important;
+    }
     [data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background: #F0F2F5 !important; border-radius: 8px !important; }
     [data-testid="stSidebar"] [data-testid="stRadio"] [aria-checked="true"] ~ div p,
     [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) p {
@@ -478,7 +493,7 @@ def _inject_market_theme():
     /* ── شريط التنقل الجانبي: عناصر فيسبوك (hover رمادي · نشِط أزرق · نقطة زرقاء) ── */
     [data-testid="stSidebar"] [data-testid="stRadio"] label {
         border-radius: 8px !important;
-        padding: 4px 6px !important;
+        padding: 7px 10px !important;
         transition: background-color var(--fb-instant) var(--fb-ease-out) !important;
     }
     [data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background: #F0F2F5 !important; }
