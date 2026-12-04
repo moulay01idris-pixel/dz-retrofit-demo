@@ -512,12 +512,19 @@ def _inject_market_theme():
     [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) p {
         color: #1877F2 !important; -webkit-text-fill-color: #1877F2 !important; font-weight: 700 !important;
     }
-    /* النقطة كانت حمراء من لون الثيم الافتراضي ⇒ أزرق فيسبوك
-       البنية: label > span > input ، ثم label > div > div > div(الحلقة) > div(النقطة البيضاء) */
-    [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) > div > div > div:first-child {
+    /* الحلقة كانت حمراء من لون الثيم الافتراضي ⇒ أزرق فيسبوك
+       بنية Streamlit تختلف بين إصدار وآخر (label > div > [div] > div(الحلقة) > div(النقطة))
+       ⇒ نستهدف الحلقة بعمقها المحتمل مع استثناء أي حاوية تحمل نصاً (:has(p)) حتى لا تُلوَّن الصفوف */
+    [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) > div > div:not(:has(p)),
+    [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) > div > div > div:not(:has(p)) {
         background: #1877F2 !important;
         border-color: #1877F2 !important;
         transition: background-color var(--fb-instant) var(--fb-ease-out) !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stRadioOption"]:not(:has(input:checked)) > div > div:not(:has(p)),
+    [data-testid="stSidebar"] [data-testid="stRadioOption"]:not(:has(input:checked)) > div > div > div:not(:has(p)) {
+        background: #FFFFFF !important;
+        border-color: #8A8D91 !important;
     }
 
     /* ── شريط تمرير فاتح مثل فيسبوك ── */
